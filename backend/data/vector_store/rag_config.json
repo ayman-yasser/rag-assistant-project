@@ -1,0 +1,24 @@
+{
+  "collection_name": "nasa_rag_docs",
+  "embedding_model": "all-MiniLM-L6-v2",
+  "embedding_dim": 384,
+  "distance_metric": "cosine",
+  "retrieval_strategy": "hybrid_dense_acronym",
+  "chunk_size": 900,
+  "chunk_overlap": 180,
+  "min_page_chars": 60,
+  "top_k": 5,
+  "min_similarity": 0.3,
+  "ollama_model": "qwen2.5:1.5b",
+  "total_documents": 6,
+  "total_pages": 535,
+  "total_chunks": 1891,
+  "documents": [
+    "artemis_plan.pdf",
+    "iss_reference_guide_2015.pdf",
+    "jwst_observatory_status.pdf",
+    "mars_2020_jezero_crater_overview.pdf",
+    "moon_to_mars_architecture_2025.pdf",
+    "nasa_systems_engineering_handbook.pdf"
+  ]
+}

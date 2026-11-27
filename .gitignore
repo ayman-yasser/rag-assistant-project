@@ -1,0 +1,34 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment variables & secrets
+.env
+*.env.local
+
+# Logs
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Large raw corpus (>50 MB) — re-download instructions in data/raw/SOURCES.md
+data/raw/*.pdf
+
+# Uncomment if persisted vector store exceeds 50 MB
+# backend/data/vector_store/
