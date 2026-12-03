@@ -32,3 +32,7 @@ data/raw/*.pdf
 
 # Uncomment if persisted vector store exceeds 50 MB
 # backend/data/vector_store/
+
+# Local Colab testing notebooks
+colab_test.ipynb
+*colab*runner*.ipynb

@@ -12,71 +12,79 @@ def client():
         yield test_client
 
 
+def test_root_endpoint(client: TestClient):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert resp.json()["docs"] == "/docs"
+    assert resp.json()["health"] == "/health"
+
+
 def test_health_endpoint(client: TestClient):
-    response = client.get("/health")
-    assert response.status_code == 200
-    body = response.json()
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    body = resp.json()
     assert body["status"] == "ok"
     assert body["vector_store_chunks"] > 0
     assert body["embedding_model"] == "all-MiniLM-L6-v2"
-    assert "ollama_connected" in body
+    assert isinstance(body["ollama_connected"], bool)
+    assert isinstance(body["ollama_model_ready"], bool)
+    assert isinstance(body["documents"], list) and len(body["documents"]) >= 1
 
 
 def test_query_happy_path(client: TestClient, monkeypatch: pytest.MonkeyPatch):
-    """Happy path: verifies real ChromaDB retrieval + prompt construction + cited response schema."""
     fake_chat = MagicMock(
         return_value={
             "message": {
-                "content": (
-                    "NASA selected Blue Origin, Dynetics, and SpaceX to begin development work "
-                    "on the Artemis Human Landing System (HLS) [artemis_plan.pdf, p. 21]."
-                )
+                "content": "NASA selected Blue Origin, Dynetics, and SpaceX for HLS [artemis_plan.pdf, p. 21]."
             }
         }
     )
     monkeypatch.setattr(app.state.generation_service.client, "chat", fake_chat)
 
-    response = client.post(
+    resp = client.post(
         "/query",
-        json={
-            "question": (
-                "Which three U.S. companies did NASA select to begin development work "
-                "on the Artemis Human Landing System (HLS)?"
-            )
-        },
+        json={"question": "Which three U.S. companies did NASA select for the Artemis Human Landing System (HLS)?"},
     )
-    assert response.status_code == 200
-    body = response.json()
-    assert "answer" in body and "Blue Origin" in body["answer"]
-    assert "sources" in body and isinstance(body["sources"], list)
-    assert len(body["sources"]) >= 1
-    assert any("artemis_plan.pdf" in src for src in body["sources"])
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "Blue Origin" in body["answer"]
+    assert any("artemis_plan.pdf" in s for s in body["sources"])
     fake_chat.assert_called_once()
 
 
-def test_query_out_of_scope_returns_refusal_without_sources(client: TestClient):
-    """Out-of-scope query below similarity threshold returns grounded refusal with no sources."""
-    response = client.post(
-        "/query",
-        json={"question": "What was the final score of the 2022 FIFA World Cup final?"},
+def test_query_lowercase_acronym_retrieves_melfi(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    fake_chat = MagicMock(
+        return_value={"message": {"content": "MELFI is a freezer for ISS samples [iss_reference_guide_2015.pdf, p. 10]."}}
     )
-    assert response.status_code == 200
-    body = response.json()
+    monkeypatch.setattr(app.state.generation_service.client, "chat", fake_chat)
+
+    resp = client.post("/query", json={"question": "what is melfi on the iss?"})
+    assert resp.status_code == 200
+    assert any("iss_reference_guide_2015.pdf" in s for s in resp.json()["sources"])
+
+
+def test_query_out_of_scope_returns_refusal_without_sources(client: TestClient):
+    resp = client.post("/query", json={"question": "What was the final score of the 2022 FIFA World Cup final?"})
+    assert resp.status_code == 200
+    body = resp.json()
     assert "could not find enough information" in body["answer"].lower()
     assert body["sources"] == []
 
 
+def test_query_ollama_unavailable_returns_503(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    def fail_chat(*args, **kwargs):
+        raise ConnectionError("Ollama unreachable")
+
+    monkeypatch.setattr(app.state.generation_service.client, "chat", fail_chat)
+    resp = client.post("/query", json={"question": "What launch vehicle will launch JWST and what orbit will it use?"})
+    assert resp.status_code == 503
+    assert "Ollama" in resp.json()["detail"]
+
+
 @pytest.mark.parametrize(
     "invalid_payload",
-    [
-        {},
-        {"question": ""},
-        {"question": "   "},
-        {"question": "hi"},
-        {"wrong_field": "What is Artemis?"},
-    ],
+    [{}, {"question": ""}, {"question": "   "}, {"question": "hi"}, {"wrong_field": "What is Artemis?"}],
 )
 def test_query_invalid_input_returns_422(client: TestClient, invalid_payload: dict):
-    """Invalid payloads must return HTTP 422 Unprocessable Entity."""
-    response = client.post("/query", json=invalid_payload)
-    assert response.status_code == 422
+    resp = client.post("/query", json=invalid_payload)
+    assert resp.status_code == 422

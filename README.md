@@ -4,7 +4,7 @@ A complete, locally-hosted **Retrieval-Augmented Generation (RAG)** web applicat
 
 - **Track:** Core Track (Text-only RAG Assistant)
 - **LLM:** Local **Ollama** (`qwen2.5:1.5b`) - runs 100% locally on CPU with no paid API keys
-- **Vector Store:** Persisted **ChromaDB** (`1,891` chunks, 19 MB) using `all-MiniLM-L6-v2` embeddings and hybrid dense + exact-acronym retrieval
+- **Vector Store:** Persisted **ChromaDB** (`1,891` chunks, ~20.1 MB) using `all-MiniLM-L6-v2` embeddings and hybrid dense + case-insensitive acronym retrieval
 
 ---
 
@@ -96,7 +96,23 @@ The corpus consists of **6 official public-domain NASA PDFs** (**535 total pages
 | `moon_to_mars_architecture_2025.pdf` | 10 | 0.7 MB | NASA Moon to Mars Architecture (IAC 2025) |
 | `nasa_systems_engineering_handbook.pdf` | 297 | 3.8 MB | NASA Systems Engineering Handbook (NASA/SP-2016-6105 Rev 2) |
 
-> **Note on raw PDFs:** Because the 6 raw PDFs total ~85 MB (>50 MB GitHub recommendation), `data/raw/*.pdf` is excluded in `.gitignore`. The pre-built ChromaDB vector store (`backend/data/vector_store/`, **19 MB**) is included so you can run the app immediately without rebuilding. To re-download the raw PDFs and re-run `notebooks/rag_pipeline.ipynb`, follow the commands in [`data/raw/SOURCES.md`](data/raw/SOURCES.md).
+> **Note on raw PDFs:** Because the 6 raw PDFs total ~85 MB (>50 MB GitHub recommendation), `data/raw/*.pdf` is excluded in `.gitignore`. The pre-built ChromaDB vector store (`backend/data/vector_store/`, **~20.1 MB**) is included so you can run the app immediately without rebuilding. To re-download the raw PDFs and re-run `notebooks/rag_pipeline.ipynb`, follow the commands in [`data/raw/SOURCES.md`](data/raw/SOURCES.md).
+
+### Vector Store & Metadata Schema
+
+The persisted vector database (`backend/data/vector_store/`) uses **ChromaDB** (`PersistentClient`) with HNSW cosine distance (`hnsw:space: cosine`) and collection name `nasa_rag_docs`:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Deterministic chunk key: `<filename>::p<page>::c<chunk_index>` |
+| `embedding` | `float32[384]` | L2-normalized `all-MiniLM-L6-v2` vector |
+| `document` | `string` | Cleaned chunk text prepended with `[Document \| File \| Page]` header |
+| `metadata.source` | `string` | Source PDF filename (e.g., `artemis_plan.pdf`) |
+| `metadata.doc_title` | `string` | Human-readable document title |
+| `metadata.page` | `int` | 1-based page number in the source PDF |
+| `metadata.chunk_index` | `int` | 0-based chunk index within the page |
+
+Exported pipeline parameters (`chunk_size`, `chunk_overlap`, `embedding_model`, `top_k`, `min_similarity`, `documents`, etc.) are saved alongside the index in `backend/data/vector_store/rag_config.json` and loaded automatically by the backend at startup.
 
 ---
 
@@ -110,12 +126,16 @@ The corpus consists of **6 official public-domain NASA PDFs** (**535 total pages
 ### 1. Clone & Create Virtual Environment
 
 ```bash
-git clone https://github.com/<your-username>/rag-assistant-app.git
-cd rag-assistant-app
+git clone https://github.com/ayman-yasser/rag-assistant-project.git
+cd rag-assistant-project
 
-python3.11 -m venv .venv
-source .venv/bin/activate        # macOS / Linux
-# .venv\Scripts\activate         # Windows
+# macOS / Linux:
+python3 -m venv .venv
+source .venv/bin/activate
+
+# Windows (PowerShell):
+# python -m venv .venv
+# .venv\Scripts\Activate.ps1
 ```
 
 ### 2. Start Ollama & Pull the Local LLM
@@ -132,13 +152,18 @@ ollama pull qwen2.5:1.5b
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r backend/requirements.txt
 
+# macOS / Linux:
 cp backend/.env.example backend/.env
+# Windows (PowerShell):
+# Copy-Item backend\.env.example backend\.env
 
 cd backend
 uvicorn app.main:app --reload --port 8000
 ```
 
 Verify the backend at **http://localhost:8000/docs** (Swagger UI) or **http://localhost:8000/health**.
+
+> **Running Backend via Docker:** When running `backend/Dockerfile` in a container against Ollama on your host machine, pass `-e OLLAMA_BASE_URL=http://host.docker.internal:11434`.
 
 Run the automated backend test suite:
 
@@ -153,7 +178,11 @@ Open a new terminal (with `.venv` activated):
 
 ```bash
 pip install -r frontend/requirements.txt
+
+# macOS / Linux:
 cp frontend/.env.example frontend/.env
+# Windows (PowerShell):
+# Copy-Item frontend\.env.example frontend\.env
 
 cd frontend
 streamlit run app.py --server.port 8501
@@ -201,8 +230,11 @@ jupyter notebook notebooks/rag_pipeline.ipynb
 
 ## API Reference
 
+### `GET /`
+Returns basic API metadata and links to `/docs`, `/health`, and `/query`.
+
 ### `GET /health`
-Returns service status, loaded vector store chunk count, and Ollama connectivity.
+Returns service status, loaded vector store chunk count, Ollama connectivity/model readiness, and indexed document filenames.
 
 ```bash
 curl http://localhost:8000/health
@@ -214,7 +246,16 @@ curl http://localhost:8000/health
   "vector_store_chunks": 1891,
   "embedding_model": "all-MiniLM-L6-v2",
   "ollama_model": "qwen2.5:1.5b",
-  "ollama_connected": true
+  "ollama_connected": true,
+  "ollama_model_ready": true,
+  "documents": [
+    "artemis_plan.pdf",
+    "iss_reference_guide_2015.pdf",
+    "jwst_observatory_status.pdf",
+    "mars_2020_jezero_crater_overview.pdf",
+    "moon_to_mars_architecture_2025.pdf",
+    "nasa_systems_engineering_handbook.pdf"
+  ]
 }
 ```
 
@@ -246,9 +287,10 @@ curl -X POST http://localhost:8000/query \
 
 ## Evaluation Results (Phase 2.6)
 
-Evaluated end-to-end across **12 test questions** (10 in-domain spanning all 6 NASA PDFs + 2 out-of-scope grounding checks):
+Evaluated end-to-end across **12 test questions** (10 in-domain spanning all 6 NASA PDFs + 2 out-of-scope grounding checks) using `qwen2.5:1.5b` (full raw results in [`notebooks/eval_results.json`](notebooks/eval_results.json)):
 
 - **In-domain retrieval hit rate:** **10 / 10 (100%)**
+- **In-domain factual accuracy:** **9 / 10 fully accurate**, **1 / 10 partial** (Q4 multi-rack blending on `qwen2.5:1.5b`)
 - **Out-of-scope refusal rate:** **2 / 2 (100%)**
 
 | # | Question | Top Retrieved Source | Summary of Grounded Answer | Context Relevant? | Grounded / Correct? |
@@ -256,7 +298,7 @@ Evaluated end-to-end across **12 test questions** (10 in-domain spanning all 6 N
 | 1 | Which three U.S. companies did NASA select for the Artemis HLS? | `artemis_plan.pdf (p. 21)` | Blue Origin, Dynetics, and SpaceX `[artemis_plan.pdf, p. 21]` | Yes | Yes |
 | 2 | What is the role of the lunar Gateway outpost in Artemis? | `artemis_plan.pdf (p. 20)` | Staging point for human/robotic lunar missions & Mars simulation | Yes | Yes |
 | 3 | Why run protein crystallization experiments aboard the ISS? | `iss_reference_guide_2015.pdf (p. 16)` | Microgravity avoids sedimentation/convection for larger drug-design crystals | Yes | Yes |
-| 4 | What is MELFI on the ISS and what is its purpose? | `iss_reference_guide_2015.pdf (p. 10)` | Minus Eighty-Degree Laboratory Freezer for biological/life science samples* | Yes | Yes* |
+| 4 | What is MELFI on the ISS and what is its purpose? | `iss_reference_guide_2015.pdf (p. 10)` | Correctly identifies MELFI freezer, but blends CIR combustion rack into 2nd sentence* | Yes | Partial* |
 | 5 | What launch vehicle launches JWST and what orbit will it use? | `jwst_observatory_status.pdf (p. 5)` | Launched by an Ariane 5 to an orbit around L2 | Yes | Yes |
 | 6 | What are JWST's main components and cold-side temperature? | `jwst_observatory_status.pdf (p. 3)` | ISIM, Solar Array, Spacecraft Bus, Secondary/Primary Mirrors, Sunshield; ~40K | Yes | Yes |
 | 7 | What geological formations did Perseverance study in Jezero Crater? | `mars_2020_jezero_crater_overview.pdf (p. 1)` | Máaz and Séítah formations on the Jezero crater floor | Yes | Yes |
@@ -266,6 +308,19 @@ Evaluated end-to-end across **12 test questions** (10 in-domain spanning all 6 N
 | 11 | What was the final score of the 2022 FIFA World Cup final? | *None (below threshold)* | Refused: *"I could not find enough information in the provided NASA documents..."* | N/A | Yes (Refused) |
 | 12 | What is the exact 2026 commercial launch price/kg for SpaceX Starship? | *None (refused)* | Refused: *"I could not find enough information in the provided NASA documents..."* | N/A | Yes (Refused) |
 
-*\*Iterative mitigation note:* Pure dense retrieval initially missed the exact acronym `MELFI` and caused a hallucinated expansion; upgrading to **hybrid dense + exact-acronym lookup** (`where_document={"$contains": ...}`) retrieved the true MELFI definition on p. 10/13/18 (with minor multi-rack blending on the second sentence of Q4).
+*\*Failure cases & mitigations:*
+1. **Rare acronym misses (`MELFI`):** Upgraded from pure dense search to **hybrid dense + case-insensitive acronym lookup** (`where_document={"$contains": ...}`).
+2. **Multi-rack blending on Q4:** On dense ISS glossary pages, `qwen2.5:1.5b` blended a neighboring Combustion Integrated Rack (CIR) description into MELFI's purpose. We added an explicit anti-blending rule to `SYSTEM_PROMPT` and graded Q4 honestly as `Partial` (upgrading to a 3B+ local model such as `qwen2.5:3b` resolves this).
+3. **Omitted inline citation tags:** Because `qwen2.5:1.5b` omitted `[filename, p. X]` tags on 9/10 answers in the initial notebook run, both `backend/app/services/generation.py` and `notebooks/rag_pipeline.ipynb` now include a deterministic citation fallback.
+
+---
+
+## Screenshots
+
+> Add your local captures into `docs/screenshots/` after running the backend (`:8000`) and Streamlit frontend (`:8501`):
+
+- **Grounded Cited Answer (Streamlit UI):** `docs/screenshots/chat_cited_answer.png`
+- **Out-of-Scope Refusal (Streamlit UI):** `docs/screenshots/out_of_scope_refusal.png`
+- **FastAPI Interactive API Docs (`/docs`):** `docs/screenshots/swagger_docs.png`
 
 

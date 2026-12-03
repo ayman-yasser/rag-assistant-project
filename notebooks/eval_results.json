@@ -44,7 +44,7 @@
     "Top Sim":0.4755,
     "Answer":"MELFI (Minus Eighty-Degree Laboratory Freezer for ISS) is a refrigerator\/freezer for biological and life science samples on the International Space Station (ISS). Its purpose is to provide a sealed environment for performing sustained, systematic combustion experiments in microgravity.",
     "Context Relevant?":"Yes",
-    "Grounded \/ Correct?":"Yes (Missing inline tag)",
+    "Grounded \/ Correct?":"Partial (Blended CIR rack info; missing inline tag)",
     "Latency (s)":25.14
   },
   {
