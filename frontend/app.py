@@ -74,11 +74,11 @@ with st.sidebar:
     st.divider()
     st.subheader("Sample Questions")
     for idx, sample_q in enumerate(SAMPLE_QUESTIONS):
-        if st.button(sample_q, key=f"sample_{idx}", use_container_width=True):
+        if st.button(sample_q, key=f"sample_{idx}", width="stretch"):
             st.session_state.pending_question = sample_q.replace(" (Out-of-scope test)", "")
 
     st.divider()
-    if st.button("Clear Chat History", type="secondary", use_container_width=True):
+    if st.button("Clear Chat History", type="secondary", width="stretch"):
         st.session_state.messages = []
         st.rerun()
 
