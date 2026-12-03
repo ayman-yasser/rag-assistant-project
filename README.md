@@ -317,10 +317,13 @@ Evaluated end-to-end across **12 test questions** (10 in-domain spanning all 6 N
 
 ## Screenshots
 
-> Add your local captures into `docs/screenshots/` after running the backend (`:8000`) and Streamlit frontend (`:8501`):
+### Grounded Cited Answer (Streamlit UI)
+![Grounded Cited Answer](docs/screenshots/chat_cited_answer.png)
 
-- **Grounded Cited Answer (Streamlit UI):** `docs/screenshots/chat_cited_answer.png`
-- **Out-of-Scope Refusal (Streamlit UI):** `docs/screenshots/out_of_scope_refusal.png`
-- **FastAPI Interactive API Docs (`/docs`):** `docs/screenshots/swagger_docs.png`
+### Out-of-Scope Refusal (Streamlit UI)
+![Out-of-Scope Refusal](docs/screenshots/out_of_scope_refusal.png)
+
+### FastAPI Interactive API Docs (`/docs`)
+![FastAPI Swagger Docs](docs/screenshots/swagger_docs.png)
 
 
